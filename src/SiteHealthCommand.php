@@ -271,6 +271,12 @@ class SiteHealthCommand extends WP_CLI_Command {
 			$default_fields = [ 'field', 'private', 'label', 'value', 'debug' ];
 		}
 
+		$origin_sections = [ 'wp-plugins-active', 'wp-plugins-inactive', 'wp-active-theme', 'wp-themes-inactive' ];
+
+		if ( ! $all && in_array( $section, $origin_sections, true ) ) {
+			$default_fields[] = 'origin';
+		}
+
 		if ( $all ) {
 			$all_sections = $this->get_sections();
 
@@ -320,7 +326,7 @@ class SiteHealthCommand extends WP_CLI_Command {
 	 * Returns debug info of the section.
 	 *
 	 * @param string $section Section slug.
-	 * @return array<int, array{field: string, section: string, label: string, value: string, debug: string|null, private: bool, value?: float, debug?: bool}> Info details.
+	 * @return array<int, array{field: string, section: string, label: string, value: string, debug: string|null, private: bool, origin?: string, value?: float, debug?: bool}> Info details.
 	 */
 	private function get_section_info( $section ) {
 		$details = [];
@@ -332,6 +338,18 @@ class SiteHealthCommand extends WP_CLI_Command {
 		if ( 'wp-paths-sizes' === $section ) {
 			// @phpstan-ignore staticMethod.deprecated
 			$sizes_data = WP_Debug_Data::get_sizes();
+		}
+
+		$plugin_sections = [ 'wp-plugins-active', 'wp-plugins-inactive' ];
+
+		// Build theme display name → stylesheet slug map for inactive themes.
+		$themes_by_name = [];
+		if ( 'wp-themes-inactive' === $section ) {
+			foreach ( wp_get_themes() as $slug => $theme ) {
+				if ( is_string( $slug ) ) {
+					$themes_by_name[ $theme->get( 'Name' ) ] = $slug;
+				}
+			}
 		}
 
 		foreach ( $this->info[ $section ]['fields'] as $field_key => $field ) {
@@ -352,6 +370,15 @@ class SiteHealthCommand extends WP_CLI_Command {
 				if ( isset( $sizes_data[ $field_key ]['debug'] ) ) {
 					$item['debug'] = $sizes_data[ $field_key ]['debug'];
 				}
+			}
+
+			if ( in_array( $section, $plugin_sections, true ) ) {
+				$item['origin'] = $this->get_plugin_origin( $field_key );
+			} elseif ( 'wp-active-theme' === $section ) {
+				$item['origin'] = $this->get_theme_origin( get_stylesheet() );
+			} elseif ( 'wp-themes-inactive' === $section ) {
+				$slug           = isset( $themes_by_name[ $field_key ] ) ? $themes_by_name[ $field_key ] : null;
+				$item['origin'] = $slug ? $this->get_theme_origin( $slug ) : 'external';
 			}
 
 			$details[] = $item;
@@ -504,6 +531,46 @@ class SiteHealthCommand extends WP_CLI_Command {
 		$output['total'] = array_sum( $output );
 
 		return $output;
+	}
+
+	/**
+	 * Determines the origin of a plugin.
+	 *
+	 * Uses the update_plugins transient to check if a plugin is hosted on WordPress.org.
+	 *
+	 * @param string $plugin_file Plugin file path (e.g., akismet/akismet.php).
+	 * @return string 'wp-org' or 'external'.
+	 */
+	private function get_plugin_origin( $plugin_file ) {
+		$transient = get_site_transient( 'update_plugins' );
+
+		if ( $transient instanceof \stdClass ) {
+			if ( isset( $transient->response[ $plugin_file ] ) || isset( $transient->no_update[ $plugin_file ] ) ) {
+				return 'wp-org';
+			}
+		}
+
+		return 'external';
+	}
+
+	/**
+	 * Determines the origin of a theme.
+	 *
+	 * Uses the update_themes transient to check if a theme is hosted on WordPress.org.
+	 *
+	 * @param string $theme_slug Theme stylesheet slug.
+	 * @return string 'wp-org' or 'external'.
+	 */
+	private function get_theme_origin( $theme_slug ) {
+		$transient = get_site_transient( 'update_themes' );
+
+		if ( $transient instanceof \stdClass ) {
+			if ( isset( $transient->response[ $theme_slug ] ) || isset( $transient->no_update[ $theme_slug ] ) ) {
+				return 'wp-org';
+			}
+		}
+
+		return 'external';
 	}
 
 	/**

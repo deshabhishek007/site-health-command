@@ -149,3 +149,48 @@ Feature: Site Health tests
       | field      | label      | value     | debug     |
       | WP_HOME    | WP_HOME    | Undefined | undefined |
       | WP_SITEURL | WP_SITEURL | Undefined | undefined |
+
+  @require-wp-5.4
+  Scenario: Site Health Info origin field for plugins and themes
+    Given a WP install
+
+    # origin column appears for plugin sections
+    When I try `wp site-health info wp-plugins-active --format=csv`
+    Then STDOUT should contain:
+      """
+      field,label,value,debug,origin
+      """
+
+    When I try `wp site-health info wp-plugins-inactive --format=csv`
+    Then STDOUT should contain:
+      """
+      field,label,value,debug,origin
+      """
+
+    # origin column appears for theme sections
+    When I try `wp site-health info wp-active-theme --format=csv`
+    Then STDOUT should contain:
+      """
+      field,label,value,debug,origin
+      """
+
+    When I try `wp site-health info wp-themes-inactive --format=csv`
+    Then STDOUT should contain:
+      """
+      field,label,value,debug,origin
+      """
+
+    # origin column does NOT appear for non-plugin/theme sections
+    When I try `wp site-health info wp-constants --format=csv`
+    Then STDOUT should not contain:
+      """
+      origin
+      """
+
+    # origin values are either wp-org or external
+    When I try `wp site-health info wp-active-theme --fields=field,origin --format=csv`
+    Then STDOUT should contain:
+      """
+      field,origin
+      """
+    And STDOUT should match /wp-org|external/
